@@ -22,6 +22,7 @@ import {
   Wrench,
   Plus,
   Hammer,
+  Globe,
 } from "lucide-react"
 
 type IconType = ComponentType<{ size?: number; className?: string }>
@@ -53,9 +54,16 @@ const features: Feature[] = [
     category: "ai",
   },
   {
+    href: "/ai-search",
+    title: "AI 搜索",
+    description: "AI 拆解问题检索全网，生成带引用来源的总结，可勾选结果单独总结。",
+    icon: Globe,
+    category: "ai",
+  },
+  {
     href: "/search",
-    title: "集成搜索",
-    description: "多源聚合搜索，快速获取信息并整合结果。",
+    title: "智能制造新闻搜索",
+    description: "多源聚合智能制造新闻搜索，快速获取信息并整合结果。",
     icon: Search,
     category: "ai",
   },
