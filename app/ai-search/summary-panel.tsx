@@ -12,11 +12,54 @@ import { CopyButton } from "@/components/common/CopyButton"
 import type { AiSearchResult, AiSelectedSummary } from "@/features/search/api"
 
 const CITE_PREFIX = "#cite-"
+const REMARK_PLUGINS = [remarkGfm, remarkBreaks]
 
-/** 将 [1]、[1, 2] 形式的引用转换为可点击链接，已是 Markdown 链接的 [x](...) 不处理 */
+// 代码块（含流式输出中尚未闭合的）与行内代码
+const CODE_SEGMENT_RE = /(^|\n)( {0,3})(```|~~~)[\s\S]*?(?:\n {0,3}\3[^\n]*(?=\n|$)|$)|`[^`\n]+`/g
+
+/** 将 [1]、[1, 2] 形式的引用转换为可点击链接，已是 Markdown 链接的 [x](...) 与代码中的内容不处理 */
 function linkCitations(text: string) {
-  return text.replace(/\[(\d+(?:\s*[,，、]\s*\d+)*)\](?![(:])/g, (_, ids: string) =>
+  const link = (s: string) => s.replace(/\[(\d+(?:\s*[,，、]\s*\d+)*)\](?![(:])/g, (_, ids: string) =>
     ids.split(/[,，、]/).map(id => `[${id.trim()}](${CITE_PREFIX}${id.trim()})`).join(""),
+  )
+  let out = ""
+  let last = 0
+  for (const m of text.matchAll(CODE_SEGMENT_RE)) {
+    out += link(text.slice(last, m.index)) + m[0]
+    last = m.index + m[0].length
+  }
+  return out + link(text.slice(last))
+}
+
+function hastText(node: unknown): string {
+  if (!node || typeof node !== "object") return ""
+  const n = node as { type?: string, value?: string, children?: unknown[] }
+  if (n.type === "text") return n.value ?? ""
+  return n.children?.map(hastText).join("") ?? ""
+}
+
+const CodeBlock: Components["pre"] = ({ node, children }) => {
+  const code = node?.children[0]
+  const className = code && "properties" in code ? code.properties.className : undefined
+  const lang = Array.isArray(className)
+    ? className.map(String).find(c => c.startsWith("language-"))?.slice("language-".length)
+    : undefined
+  const text = hastText(code).replace(/\n$/, "")
+
+  return (
+    <div className="my-3 overflow-hidden rounded-lg border bg-muted/50">
+      <div className="flex h-8 items-center justify-between border-b bg-muted/60 pl-3 pr-2 text-xs text-muted-foreground">
+        <span className="font-mono">{lang || "code"}</span>
+        <CopyButton
+          text={text}
+          title="复制代码"
+          className="rounded p-1 opacity-70 hover:bg-background hover:opacity-100 [&_svg]:size-3.5"
+        />
+      </div>
+      <pre className="overflow-x-auto p-3 font-mono text-[13px] leading-6 [&_code]:bg-transparent [&_code]:p-0">
+        {children}
+      </pre>
+    </div>
   )
 }
 
@@ -27,6 +70,7 @@ interface SummaryMarkdownProps {
 }
 
 const SummaryMarkdown = memo(function SummaryMarkdown({ content, results, onCite }: SummaryMarkdownProps) {
+  const linkedContent = useMemo(() => linkCitations(content), [content])
   const components = useMemo<Components>(() => ({
     a({ href, children }) {
       if (href?.startsWith(CITE_PREFIX)) {
@@ -45,12 +89,20 @@ const SummaryMarkdown = memo(function SummaryMarkdown({ content, results, onCite
       }
       return <a href={href} target="_blank" rel="noopener noreferrer" className="underline underline-offset-2">{children}</a>
     },
+    pre: CodeBlock,
+    table({ children }) {
+      return (
+        <div className="my-3 overflow-x-auto rounded-lg border">
+          <table className="w-full border-collapse text-xs">{children}</table>
+        </div>
+      )
+    },
   }), [results, onCite])
 
   return (
-    <div className="prose-sm max-w-none text-sm leading-7 [&_p]:my-1.5 [&_ul]:my-1.5 [&_ul]:list-disc [&_ul]:pl-5 [&_ol]:my-1.5 [&_ol]:list-decimal [&_ol]:pl-5 [&_h1]:font-semibold [&_h2]:font-semibold [&_h3]:font-semibold [&_strong]:font-semibold [&_code]:rounded [&_code]:bg-muted [&_code]:px-1 [&_table]:my-2 [&_td]:border [&_td]:px-2 [&_th]:border [&_th]:px-2">
-      <ReactMarkdown remarkPlugins={[remarkGfm, remarkBreaks]} components={components}>
-        {linkCitations(content)}
+    <div className="max-w-none text-sm leading-7 [&_p]:my-1.5 [&_ul]:my-1.5 [&_ul]:list-disc [&_ul]:pl-5 [&_ol]:my-1.5 [&_ol]:list-decimal [&_ol]:pl-5 [&_h1]:mt-4 [&_h1]:mb-1 [&_h1]:text-base [&_h1]:font-semibold [&_h2]:mt-4 [&_h2]:mb-1 [&_h2]:text-[15px] [&_h2]:font-semibold [&_h3]:mt-4 [&_h3]:mb-1 [&_h3]:font-semibold [&_h4]:mt-3 [&_h4]:font-semibold [&>*:first-child]:mt-0 [&_strong]:font-semibold [&_:not(pre)>code]:rounded [&_:not(pre)>code]:bg-muted [&_:not(pre)>code]:px-1.5 [&_:not(pre)>code]:py-0.5 [&_:not(pre)>code]:font-mono [&_:not(pre)>code]:text-[0.85em] [&_blockquote]:my-2 [&_blockquote]:border-l-2 [&_blockquote]:pl-3 [&_blockquote]:text-muted-foreground [&_th]:border-b [&_th]:bg-muted/60 [&_th]:px-3 [&_th]:py-1.5 [&_th]:text-left [&_th]:font-medium [&_td]:border-t [&_td]:px-3 [&_td]:py-1.5 [&_hr]:my-3">
+      <ReactMarkdown remarkPlugins={REMARK_PLUGINS} components={components}>
+        {linkedContent}
       </ReactMarkdown>
     </div>
   )
