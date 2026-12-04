@@ -1,8 +1,9 @@
 "use client"
 
-import React, { createContext, useContext, useEffect, useState } from 'react'
+import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react'
 import { useRouter, usePathname } from 'next/navigation'
 import { User, getUser, getToken, clearAuth, verifyToken, logout as logoutAPI } from '@/lib/auth'
+import { getMyPermissions, type MyPermissions, type PageId } from '@/features/system/api'
 
 interface AuthContextType {
   user: User | null
@@ -141,6 +142,118 @@ export function useAuth() {
   const context = useContext(AuthContext)
   if (context === undefined) {
     throw new Error('useAuth must be used within an AuthProvider')
+  }
+  return context
+}
+
+// ==================== 前端功能权限 ====================
+
+interface PermissionContextType {
+  /** 当前用户的生效权限；未登录或加载中为 null */
+  permissions: MyPermissions | null
+  isLoading: boolean
+  /** 权限加载失败（此时所有已接入的页面和控件均按关闭处理） */
+  isError: boolean
+  /** 页面是否可见，缺项按关闭处理 */
+  canView: (page: PageId) => boolean
+  /** 页内控件是否可用，页面关闭时控件一律关闭 */
+  canUse: (page: PageId, control: string) => boolean
+  /** 重新拉取生效权限（管理员调整授权后无需重新登录） */
+  refresh: () => Promise<void>
+}
+
+interface PermissionState {
+  owner: string | null
+  data: MyPermissions | null
+  error: boolean
+}
+
+const PermissionContext = createContext<PermissionContextType | undefined>(undefined)
+
+/**
+ * 前端功能权限提供者，需放在 AuthProvider 内部
+ * 按登录用户拉取 /system/users/me/permissions，标签页重新可见时自动刷新
+ */
+export function PermissionProvider({ children }: { children: React.ReactNode }) {
+  const { user, isAuthenticated, isLoading: authLoading } = useAuth()
+  // 以“用户 + Token”区分登录会话，重新登录后不会沿用上一会话的权限
+  const owner = isAuthenticated && user ? `${user.user_code}\n${getToken() ?? ''}` : null
+
+  const [state, setState] = useState<PermissionState>({ owner: null, data: null, error: false })
+  // 记录当前用户，丢弃切换账号前发出的过期响应
+  const ownerRef = useRef<string | null>(owner)
+
+  const load = useCallback(
+    (code: string): Promise<void> =>
+      getMyPermissions().then(
+        (data) => {
+          if (ownerRef.current !== code) return
+          setState({ owner: code, data, error: false })
+        },
+        (error) => {
+          console.error('获取功能权限失败:', error)
+          if (ownerRef.current !== code) return
+          // 后台刷新失败时保留已有权限，避免网络抖动导致页面被拦截
+          setState((prev) =>
+            prev.owner === code && prev.data ? prev : { owner: code, data: null, error: true }
+          )
+        }
+      ),
+    []
+  )
+
+  useEffect(() => {
+    ownerRef.current = owner
+    if (owner !== null) load(owner)
+  }, [owner, load])
+
+  useEffect(() => {
+    if (owner === null) return
+    const handleVisible = () => {
+      if (document.visibilityState === 'visible') load(owner)
+    }
+    document.addEventListener('visibilitychange', handleVisible)
+    return () => document.removeEventListener('visibilitychange', handleVisible)
+  }, [owner, load])
+
+  const isCurrent = owner !== null && state.owner === owner
+  const permissions = isCurrent ? state.data : null
+  const isLoading = authLoading || (owner !== null && !isCurrent)
+  const isError = isCurrent && state.error
+
+  const canView = useCallback(
+    (page: PageId) => permissions?.pages?.[page]?.visible === true,
+    [permissions]
+  )
+
+  const canUse = useCallback(
+    (page: PageId, control: string) => {
+      const pagePermission = permissions?.pages?.[page]
+      return pagePermission?.visible === true && pagePermission.controls?.[control] === true
+    },
+    [permissions]
+  )
+
+  const refresh = useCallback(async () => {
+    if (owner !== null) await load(owner)
+  }, [owner, load])
+
+  return (
+    <PermissionContext.Provider
+      value={{ permissions, isLoading, isError, canView, canUse, refresh }}
+    >
+      {children}
+    </PermissionContext.Provider>
+  )
+}
+
+/**
+ * 使用功能权限上下文的 Hook
+ */
+export function usePermissions() {
+  const context = useContext(PermissionContext)
+  if (context === undefined) {
+    throw new Error('usePermissions must be used within a PermissionProvider')
   }
   return context
 }

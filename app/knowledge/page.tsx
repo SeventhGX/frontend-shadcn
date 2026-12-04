@@ -4,7 +4,7 @@ import * as React from "react"
 import { toast } from "sonner"
 
 import { AuthGuard } from "@/components/common/auth-guard"
-import { useAuth } from "@/app/providers"
+import { useAuth, usePermissions } from "@/app/providers"
 import {
   ResizableHandle,
   ResizablePanel,
@@ -81,6 +81,8 @@ function getEmbeddingProgressMessage(event: EmbeddingProgressEvent) {
 
 export default function KnowledgePage() {
   const { user } = useAuth()
+  const { canUse } = usePermissions()
+  const canUpload = canUse("knowledge", "upload")
   const [files, setFiles] = React.useState<KnowledgeFile[]>([])
   const [tags, setTags] = React.useState<KnowledgeTag[]>([])
   const [loading, setLoading] = React.useState(false)
@@ -120,7 +122,7 @@ export default function KnowledgePage() {
   }, [fetchFiles, fetchTags])
 
   const handleUpload = async (files: File[]) => {
-    if (files.length === 0) return
+    if (!canUpload || files.length === 0) return
     try {
       setUploading(true)
       const results = await Promise.allSettled(
@@ -357,7 +359,7 @@ export default function KnowledgePage() {
                   embedding={embedding}
                   publishing={publishing}
                   onRefresh={() => fetchFiles()}
-                  onUpload={handleUpload}
+                  onUpload={canUpload ? handleUpload : undefined}
                   onEmbed={handleEmbed}
                   onDelete={handleDelete}
                   onPublish={handlePublish}

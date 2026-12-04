@@ -1,9 +1,9 @@
 "use client"
 
 import Link from "next/link"
-import { useAuth } from "@/app/providers"
+import { useAuth, usePermissions } from "@/app/providers"
 import { Button } from "@/components/ui/button"
-import { BookOpen, Home, LogOut, Pencil, User } from "lucide-react"
+import { BookOpen, Home, LogOut, Pencil, ShieldCheck, User } from "lucide-react"
 import { usePathname } from "next/navigation"
 import { canEditDocs } from "@/lib/auth"
 
@@ -13,6 +13,7 @@ import { canEditDocs } from "@/lib/auth"
  */
 export function Navbar() {
   const { user, isAuthenticated, logout } = useAuth()
+  const { canView } = usePermissions()
   const pathname = usePathname()
 
   const handleLogout = async () => {
@@ -54,6 +55,14 @@ export function Navbar() {
         <div className="ml-auto flex items-center gap-2">
           {isAuthenticated && user ? (
             <>
+              {canView("admin") && (
+                <Link href="/admin">
+                  <Button variant="title" size="sm" className="gap-2">
+                    <ShieldCheck size={16} />
+                    管理后台
+                  </Button>
+                </Link>
+              )}
               {canEditDocs(user) && (
                 <Link href="/docs-edit" target="_blank">
                   <Button variant="title" size="sm" className="gap-2">

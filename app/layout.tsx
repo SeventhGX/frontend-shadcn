@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import { Geist, Geist_Mono } from "next/font/google";
 import "./globals.css";
 import { Toaster } from "@/components/ui/sonner";
-import { AuthProvider } from "./providers";
+import { AuthProvider, PermissionProvider } from "./providers";
 import { Navbar } from "@/components/common/navbar";
 
 const geistSans = Geist({
@@ -31,13 +31,15 @@ export default function RootLayout({
         className={`${geistSans.variable} ${geistMono.variable} antialiased`}
       >
         <AuthProvider>
-          <div className="flex flex-col h-screen">
-            <Navbar />
-            <main className="flex-1 overflow-auto">
-              {children}
-            </main>
-          </div>
-          <Toaster />
+          <PermissionProvider>
+            <div className="flex flex-col h-screen">
+              <Navbar />
+              <main className="flex-1 overflow-auto">
+                {children}
+              </main>
+            </div>
+            <Toaster />
+          </PermissionProvider>
         </AuthProvider>
       </body>
     </html>

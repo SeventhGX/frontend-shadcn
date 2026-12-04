@@ -4,8 +4,11 @@ import { useMemo, useState, type ComponentType } from "react"
 import Link from "next/link"
 import { Card, CardContent } from "@/components/ui/card"
 import { Badge } from "@/components/ui/badge"
+import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { cn } from "@/lib/utils"
+import { useAuth, usePermissions } from "@/app/providers"
+import type { PageId } from "@/features/system/api"
 import {
   MessageSquare,
   Search,
@@ -23,14 +26,19 @@ import {
   Plus,
   Hammer,
   Globe,
+  ShieldCheck,
+  Settings,
+  LogIn,
 } from "lucide-react"
 
 type IconType = ComponentType<{ size?: number; className?: string }>
 
-type FeatureCategory = "ai" | "content" | "tools" | "prototype"
+type FeatureCategory = "ai" | "content" | "tools" | "prototype" | "system"
 
 type Feature = {
   href: string
+  /** 页面权限标识，无 visible 权限时不显示入口 */
+  page: PageId
   title: string
   description: string
   icon: IconType
@@ -43,11 +51,13 @@ const categoryMeta: { id: "all" | FeatureCategory; label: string; icon: IconType
   { id: "content", label: "内容中心", icon: FileText },
   { id: "tools", label: "实用工具", icon: Wrench },
   { id: "prototype", label: "功能原型", icon: Hammer },
+  { id: "system", label: "系统管理", icon: Settings },
 ]
 
 const features: Feature[] = [
   {
     href: "/chat",
+    page: "chat",
     title: "AI 对话",
     description: "与多种大模型进行流式对话，支持历史会话管理与图像生成。",
     icon: MessageSquare,
@@ -55,6 +65,7 @@ const features: Feature[] = [
   },
   {
     href: "/ai-search",
+    page: "ai-search",
     title: "AI 搜索",
     description: "AI 拆解问题检索全网，生成带引用来源的总结，可勾选结果单独总结。",
     icon: Globe,
@@ -62,6 +73,7 @@ const features: Feature[] = [
   },
   {
     href: "/search",
+    page: "search",
     title: "智能制造新闻搜索",
     description: "多源聚合智能制造新闻搜索，快速获取信息并整合结果。",
     icon: Search,
@@ -69,6 +81,7 @@ const features: Feature[] = [
   },
   {
     href: "/articles",
+    page: "articles",
     title: "新增文章",
     description: "通过 URL 抓取文章内容，AI 辅助生成摘要与关键词。",
     icon: FilePlus,
@@ -76,6 +89,7 @@ const features: Feature[] = [
   },
   {
     href: "/database",
+    page: "database",
     title: "历史数据查询",
     description: "按多维度筛选已收录文章，生成结论与导出。",
     icon: DatabaseSearch,
@@ -83,6 +97,7 @@ const features: Feature[] = [
   },
   {
     href: "/knowledge",
+    page: "knowledge",
     title: "知识库",
     description: "构建个人知识库，支持多种数据源的接入与管理。",
     icon: Database,
@@ -90,6 +105,7 @@ const features: Feature[] = [
   },
   {
     href: "/mail",
+    page: "mail",
     title: "发送邮件",
     description: "编辑邮件内容，选择文章组合，一键发送。",
     icon: Mail,
@@ -97,6 +113,7 @@ const features: Feature[] = [
   },
   {
     href: "/demo",
+    page: "demo",
     title: "机器学习演示",
     description: "在线配置参数训练模型，实时查看预测指标、结果图并导出数据。",
     icon: FlaskConical,
@@ -104,11 +121,20 @@ const features: Feature[] = [
   },
   {
     href: "/knowledge-prototype",
+    page: "knowledge-prototype",
     title: "知识库原型",
     description: "知识库系统功能原型。",
     icon: Database,
     category: "prototype",
-  }
+  },
+  {
+    href: "/admin",
+    page: "admin",
+    title: "管理后台",
+    description: "管理用户账号，配置并批量复制用户的功能权限。",
+    icon: ShieldCheck,
+    category: "system",
+  },
 ]
 
 const categoryLabel = (c: FeatureCategory) =>
@@ -117,11 +143,30 @@ const categoryLabel = (c: FeatureCategory) =>
 export default function Home() {
   const [query, setQuery] = useState("")
   const [active, setActive] = useState<"all" | FeatureCategory>("all")
+  const { isAuthenticated, isLoading: authLoading } = useAuth()
+  const permission = usePermissions()
+  const { canView } = permission
+
+  const visibleFeatures = useMemo(
+    () => features.filter((f) => canView(f.page)),
+    [canView]
+  )
+
+  const visibleCategories = useMemo(
+    () =>
+      categoryMeta.filter(
+        (cat) => cat.id === "all" || visibleFeatures.some((f) => f.category === cat.id)
+      ),
+    [visibleFeatures]
+  )
+
+  // 当前分类下的入口全部失去权限时回到“全部”
+  const activeCategory = visibleCategories.some((cat) => cat.id === active) ? active : "all"
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase()
-    return features.filter((f) => {
-      const matchCat = active === "all" || f.category === active
+    return visibleFeatures.filter((f) => {
+      const matchCat = activeCategory === "all" || f.category === activeCategory
       const matchQuery =
         !q ||
         f.title.toLowerCase().includes(q) ||
@@ -129,9 +174,51 @@ export default function Home() {
         categoryLabel(f.category).toLowerCase().includes(q)
       return matchCat && matchQuery
     })
-  }, [query, active])
+  }, [query, activeCategory, visibleFeatures])
 
-  const showPlaceholder = active === "all" && !query.trim()
+  const showPlaceholder = activeCategory === "all" && !query.trim()
+
+  const renderGridStatus = () => {
+    if (authLoading || permission.isLoading) {
+      return (
+        <div className="flex flex-col items-center justify-center py-20 text-center text-muted-foreground">
+          <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-primary mb-3"></div>
+          <p className="text-sm">正在加载可用功能…</p>
+        </div>
+      )
+    }
+    if (!isAuthenticated) {
+      return (
+        <div className="flex flex-col items-center justify-center gap-3 py-20 text-center text-muted-foreground">
+          <LogIn className="size-8 opacity-40" />
+          <p className="text-sm">登录后查看可使用的功能。</p>
+          <Button size="sm" asChild>
+            <Link href="/login">去登录</Link>
+          </Button>
+        </div>
+      )
+    }
+    if (permission.isError) {
+      return (
+        <div className="flex flex-col items-center justify-center gap-3 py-20 text-center text-muted-foreground">
+          <p className="text-sm">权限信息加载失败，请稍后重试。</p>
+          <Button size="sm" variant="outline" onClick={() => permission.refresh()}>
+            重新加载
+          </Button>
+        </div>
+      )
+    }
+    if (visibleFeatures.length === 0) {
+      return (
+        <div className="flex flex-col items-center justify-center py-20 text-center text-muted-foreground">
+          <p className="text-sm">当前账号暂无可用功能，请联系管理员开通。</p>
+        </div>
+      )
+    }
+    return null
+  }
+
+  const gridStatus = renderGridStatus()
 
   return (
     <div className="relative min-h-full w-full flex flex-col items-center px-4 sm:px-6 lg:px-8 py-10 sm:py-14">
@@ -168,9 +255,9 @@ export default function Home() {
 
         {/* 统计 */}
         <div className="flex items-center gap-2 text-xs text-muted-foreground">
-          <span className="font-medium text-foreground">{features.length}</span> 个工具
+          <span className="font-medium text-foreground">{visibleFeatures.length}</span> 个工具
           <span className="text-border">·</span>
-          <span className="font-medium text-foreground">{categoryMeta.length - 1}</span> 个分类
+          <span className="font-medium text-foreground">{visibleCategories.length - 1}</span> 个分类
         </div>
       </div>
 
@@ -188,9 +275,9 @@ export default function Home() {
         </div>
 
         <div className="flex flex-wrap items-center justify-center gap-2">
-          {categoryMeta.map((cat) => {
+          {visibleCategories.map((cat) => {
             const CatIcon = cat.icon
-            const isActive = active === cat.id
+            const isActive = activeCategory === cat.id
             return (
               <button
                 key={cat.id}
@@ -214,7 +301,9 @@ export default function Home() {
 
       {/* 功能卡片网格 */}
       <div className="w-full max-w-6xl">
-        {filtered.length === 0 ? (
+        {gridStatus ? (
+          gridStatus
+        ) : filtered.length === 0 ? (
           <div className="flex flex-col items-center justify-center py-20 text-center text-muted-foreground">
             <Search className="size-8 mb-3 opacity-40" />
             <p className="text-sm">没有找到匹配的功能，换个关键词试试。</p>

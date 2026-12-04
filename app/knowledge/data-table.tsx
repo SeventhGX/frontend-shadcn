@@ -100,6 +100,7 @@ interface KnowledgeDataTableProps {
   /** 正在公开 / 取消公开文件 */
   publishing?: boolean
   onRefresh?: () => void
+  /** 未传入时不显示上传按钮（如无上传权限） */
   onUpload?: (files: File[]) => void
   onEmbed?: (fileIds: string[]) => void
   onDelete?: (fileIds: string[]) => void
@@ -758,10 +759,12 @@ export function KnowledgeDataTable({
             <Trash2 size={16} />
             删除选中
           </Button>
-          <Button size="sm" onClick={handleUploadClick} disabled={uploading}>
-            <Upload size={16} />
-            {uploading ? "上传中..." : "上传文件"}
-          </Button>
+          {onUpload && (
+            <Button size="sm" onClick={handleUploadClick} disabled={uploading}>
+              <Upload size={16} />
+              {uploading ? "上传中..." : "上传文件"}
+            </Button>
+          )}
         </div>
       </div>
 
